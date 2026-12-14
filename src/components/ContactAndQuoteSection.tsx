@@ -144,6 +144,68 @@ export function ContactAndQuoteSection({
         if (data.errors) {
           setErrors(data.errors);
         }
+
+        // If server lacks SMTP credentials (e.g. fresh Vercel/Netlify deploy),
+        // attempt direct browser delivery via FormSubmit before falling back.
+        if (
+          data.code === "EMAIL_NOT_CONFIGURED" ||
+          data.code === "EMAIL_ACTIVATION_PENDING"
+        ) {
+          try {
+            const fsRes = await fetch(
+              `https://formsubmit.co/ajax/${encodeURIComponent(
+                BUSINESS_CONFIG.contact.email
+              )}`,
+              {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Accept: "application/json",
+                },
+                body: JSON.stringify({
+                  _subject: `[Quote Request] ${validation.sanitized.serviceCategory} - ${validation.sanitized.specificService} (${validation.sanitized.fullName})`,
+                  _template: "table",
+                  ...(validation.sanitized.email
+                    ? { _replyto: validation.sanitized.email }
+                    : {}),
+                  "Customer Name": validation.sanitized.fullName,
+                  "Mobile Number": `+91 ${validation.sanitized.mobile}`,
+                  "Email Address":
+                    validation.sanitized.email || "Not provided",
+                  "Service Category": validation.sanitized.serviceCategory,
+                  "Specific Service": validation.sanitized.specificService,
+                  Quantity:
+                    validation.sanitized.quantity || "Not specified",
+                  "Requirements / Message": validation.sanitized.message,
+                }),
+              }
+            );
+            const fsData = await fsRes.json().catch(() => ({}));
+            if (fsData.success === true || fsData.success === "true") {
+              setSubmitStatus({
+                type: "success",
+                text: "Thank you! Your quotation request has been sent to Kokila Printers. We will contact you shortly.",
+              });
+              setFullName("");
+              setMobile("");
+              setEmail("");
+              setServiceCategory("");
+              setSpecificService("");
+              setQuantity("");
+              setMessage("");
+              return;
+            }
+            if (
+              typeof fsData.message === "string" &&
+              fsData.message.toLowerCase().includes("activation")
+            ) {
+              data.message = `One-time email activation required: open ${BUSINESS_CONFIG.contact.email} and click the "Activate Form" link from FormSubmit (or add SMTP_PASS in your hosting Environment Variables).`;
+            }
+          } catch {
+            // Fall through to pre-filled Email / WhatsApp fallback buttons
+          }
+        }
+
         const summaryLines = [
           `Name: ${validation.sanitized.fullName}`,
           `Mobile: +91 ${validation.sanitized.mobile}`,
